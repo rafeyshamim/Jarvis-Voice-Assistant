@@ -696,7 +696,8 @@ class JarvisApp(App):
             self._set_mic("off")
 
     def _mic_event(self, event: str) -> None:
-        self._set_mic({"waiting": f"“{self.settings.wake_word}”?"}.get(event, event))
+        if event != "silent":
+            self._set_mic({"waiting": f"“{self.settings.wake_word}”?"}.get(event, event))
 
     def _set_mic(self, state: str) -> None:
         self.mic = state

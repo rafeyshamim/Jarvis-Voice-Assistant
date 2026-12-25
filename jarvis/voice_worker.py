@@ -55,19 +55,29 @@ def listen(request: dict, wake: bool) -> str:
     def recognize(audio) -> str:
         return recognizer.recognize_google(audio, language=request["language"])
 
+    def wait_for_wake_word() -> str:
+        with sr.Microphone() as source:
+            recognizer.adjust_for_ambient_noise(source, duration=0.4)
+            while True:
+                emit("waiting")
+                try:
+                    heard = recognize(recognizer.listen(source, phrase_time_limit=10))
+                except sr.UnknownValueError:
+                    continue
+                command = split_wake(heard, request["wake_word"])
+                if command is not None:
+                    return command
+
+    if wake:
+        if command := wait_for_wake_word():
+            return command
+        try:
+            speak({**request, "text": "Yes?"})  # the microphone is closed meanwhile
+        except Exception:
+            emit("silent")  # no speech engine; the screen shows the state anyway
     with sr.Microphone() as source:
-        recognizer.adjust_for_ambient_noise(source, duration=0.4)
-        while wake:
-            emit("waiting")
-            try:
-                heard = recognize(recognizer.listen(source, phrase_time_limit=10))
-            except sr.UnknownValueError:
-                continue
-            command = split_wake(heard, request["wake_word"])
-            if command:
-                return command
-            if command == "":
-                break
+        if not wake:
+            recognizer.adjust_for_ambient_noise(source, duration=0.4)
         emit("listening")
         audio = recognizer.listen(source, timeout=8, phrase_time_limit=30)
     emit("recognizing")

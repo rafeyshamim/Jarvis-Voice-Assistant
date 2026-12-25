@@ -272,3 +272,42 @@ async def test_real_sdk_against_a_local_server(monkeypatch):
     with pytest.raises(AIError, match="Could not reach Gemini"):
         [p async for p in ai.stream(chat, "good-model")]
     await ai.close()
+
+
+FAKE_SR = """
+import os
+class UnknownValueError(Exception): pass
+heard = os.environ["HEARD"].split("|")
+class Microphone:
+    def __enter__(self): return self
+    def __exit__(self, *args): pass
+class Recognizer:
+    def adjust_for_ambient_noise(self, source, duration): pass
+    def listen(self, source, timeout=None, phrase_time_limit=None): return heard.pop(0)
+    def recognize_google(self, audio, language):
+        if audio == "?": raise UnknownValueError
+        return audio
+"""
+
+
+@pytest.mark.parametrize(
+    "mode, heard, result",
+    [
+        ("listen", "hello", "hello"),
+        ("wake", "noise|?|Jarvis open google", "open google"),
+        ("wake", "Jarvis|what time is it", "what time is it"),
+    ],
+)
+def test_worker_listens(tmp_path, mode, heard, result):
+    from jarvis import voice
+
+    (tmp_path / "speech_recognition.py").write_text(FAKE_SR)
+    (tmp_path / "pyttsx3.py").write_text("raise ImportError")
+    request = {"mode": mode, "voice": "", "rate": 1, "language": "", "wake_word": "jarvis"}
+    done = subprocess.run(
+        [sys.executable, "-P", str(voice._WORKER)],
+        input=json.dumps(request) + "\n",
+        capture_output=True, text=True, timeout=20,
+        env={"PYTHONPATH": str(tmp_path), "HEARD": heard},
+    )  # fmt: skip
+    assert json.loads(done.stdout.splitlines()[-1]) == {"event": "text", "text": result}
