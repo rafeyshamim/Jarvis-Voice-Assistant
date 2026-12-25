@@ -131,6 +131,10 @@ class ChatLog(VerticalScroll):
         Binding("h", "app.focus_chats", show=False),
     ]
 
+    def compose(self) -> ComposeResult:
+        # At least as high as the pane, so that a short chat starts at the top.
+        yield Vertical(id="messages")
+
 
 class ChatList(OptionList):
     BINDINGS = [
@@ -187,14 +191,15 @@ class JarvisApp(App):
     }
     #chats:focus, #log:focus, #prompt:focus {
         border: round $primary; border-title-color: $primary; border-title-style: bold;
-        border-subtitle-color: #999999;
+        border-subtitle-color: #999999; background-tint: transparent;
     }
-    #chats { height: 1fr; padding: 0; }
+    #chats { height: 1fr; padding: 0; text-wrap: nowrap; text-overflow: ellipsis; }
     #chats > .option-list--option-highlighted { background: #2a2a2a; color: $foreground; }
     #chats:focus > .option-list--option-highlighted { background: $primary; color: #ffffff; }
     #chats > .option-list--option-hover { background: #1f1f1f; }
     #status { height: 7; padding: 0 1; color: #aaaaaa; }
     #log { height: 1fr; padding: 0 1; }
+    #messages { height: auto; min-height: 100%; }
     #prompt { height: auto; min-height: 3; max-height: 9; padding: 0; }
     #prompt .text-area--placeholder { color: #777777; }
     #keys { height: 1; padding: 0 1; color: #888888; text-wrap: nowrap; text-overflow: ellipsis; }
@@ -320,8 +325,7 @@ class JarvisApp(App):
     def _refresh_chats(self) -> None:
         chats = self.base.query_one(ChatList)
         chats.clear_options()
-        width = 60
-        chats.add_options(Option(Text(c.title[:width], no_wrap=True), id=c.id) for c in self.chats)
+        chats.add_options(Option(Text(c.title), id=c.id) for c in self.chats)
         for index, chat in enumerate(self.chats):
             if chat.id == self.chat.id:
                 chats.highlighted = index
@@ -358,10 +362,10 @@ class JarvisApp(App):
         }.get(self.mic, f"say “{self.settings.wake_word}”")
         if prompt.has_focus:
             hint = "enter send · " + ("esc stop" if busy else "esc keys")
-            hint += " · ctrl+n new · ctrl+t talk · ctrl+s voice · ctrl+y copy · F1 help"
+            hint += " · F1 help · ctrl+n new · ctrl+t talk · ctrl+s voice · ctrl+y copy"
         else:
-            hint = "i type · n new · tab chats · t talk · s voice · w wake · y copy"
-            hint += (" · x stop" if busy else "") + " · ? help · q quit"
+            hint = "i type · " + ("x stop · " if busy else "") + "? help · q quit · n new"
+            hint += " · tab chats · t talk · s voice · w wake · y copy"
         keys.update(hint)
 
     def on_descendant_focus(self) -> None:
@@ -369,7 +373,8 @@ class JarvisApp(App):
 
     async def _show_chat(self) -> None:
         log = self.base.query_one(ChatLog)
-        await log.remove_children()
+        messages = log.query_one("#messages")
+        await messages.remove_children()
         log.border_title = Text(self.chat.title if self.chat.messages else "New chat")
         shown = self.chat.messages[-MAX_SHOWN:]
         widgets = []
@@ -382,7 +387,7 @@ class JarvisApp(App):
             widgets.append(Static(f"({hidden} older messages are not shown)", classes="note"))
         for message in shown:
             widgets += self._message_widgets(message)
-        await log.mount_all(widgets)
+        await messages.mount_all(widgets)
         log.anchor()
         self._refresh_status()
 
@@ -399,7 +404,9 @@ class JarvisApp(App):
 
     async def _note(self, text: str, problem: bool = False) -> None:
         kind = "problem" if problem else "note"
-        await self.base.query_one(ChatLog).mount(Static(clean(text), classes=kind, markup=False))
+        await self.base.query_one("#messages").mount(
+            Static(clean(text), classes=kind, markup=False)
+        )
 
     def _warn(self, text: str) -> None:
         self.notify(clean(text), severity="warning", markup=False, timeout=8)
@@ -447,7 +454,7 @@ class JarvisApp(App):
             self.chats.insert(0, self.chat)
             await self._show_chat()
         else:
-            await self.base.query_one(ChatLog).mount_all(self._message_widgets(message))
+            await self.base.query_one("#messages").mount_all(self._message_widgets(message))
         self._refresh_chats()
         self._save(self.chat)
         self._start_answer()
@@ -462,7 +469,7 @@ class JarvisApp(App):
     @work(exit_on_error=False)
     async def _run_answer(self, chat: Chat) -> None:
         self._begun.add(get_current_worker())
-        log = self.base.query_one(ChatLog)
+        log = self.base.query_one("#messages")
         answer, problem, body, stream = "", "", None, None
         waiting = Static("Jarvis is thinking…", classes="note")
         await log.mount(waiting)

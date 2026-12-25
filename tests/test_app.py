@@ -40,6 +40,7 @@ async def test_starts_without_key_and_explains(make_app):
     app = make_app()
     async with app.run_test(size=(80, 24)) as pilot:
         assert "jarvis login" in screen_text(app)
+        assert app.query_one("#log").scroll_y == 0  # short text starts at the top
         await send(pilot, "hello")
         assert app.query_one(Prompt).text == "hello"  # the message is not lost
         assert app.chat.messages == []

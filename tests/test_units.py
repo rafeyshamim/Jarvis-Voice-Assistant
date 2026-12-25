@@ -3,6 +3,8 @@ import json
 import stat
 import subprocess
 import sys
+import threading
+from http.server import BaseHTTPRequestHandler, HTTPServer
 from types import SimpleNamespace
 
 import pytest
@@ -222,3 +224,51 @@ def test_worker_without_libraries_answers_cleanly(tmp_path):
         env={"PYTHONPATH": str(tmp_path)},
     )  # fmt: skip
     assert json.loads(done.stdout.splitlines()[-1])["event"] == "error"
+
+
+async def test_real_sdk_against_a_local_server(monkeypatch):
+    """The real google-genai client streams from a fake Gemini on this computer."""
+    requests = []
+
+    class Handler(BaseHTTPRequestHandler):
+        def do_POST(self):
+            body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+            requests.append((self.path, self.headers["x-goog-api-key"], body))
+            if "bad-model" in self.path:
+                reply = {"error": {"code": 404, "message": "no such model", "status": "NOT_FOUND"}}
+                data, status = json.dumps(reply).encode(), 404
+            else:
+                parts = [
+                    {"candidates": [{"content": {"role": "model", "parts": [{"text": text}]}}]}
+                    for text in ("Hel", "lo")
+                ]
+                data = b"".join(b"data: " + json.dumps(p).encode() + b"\r\n\r\n" for p in parts)
+                status = 200
+            self.send_response(status)
+            self.send_header("Content-Type", "text/event-stream" if status == 200 else "text/json")
+            self.send_header("Content-Length", str(len(data)))
+            self.end_headers()
+            self.wfile.write(data)
+
+        def log_message(self, *args):
+            pass
+
+    server = HTTPServer(("127.0.0.1", 0), Handler)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    monkeypatch.setenv("GOOGLE_GEMINI_BASE_URL", f"http://127.0.0.1:{server.server_port}")
+    ai = Gemini("fake-key")
+    chat = [Message("user", "a"), Message("model", "b"), Message("user", "c")]
+    try:
+        assert [p async for p in ai.stream(chat, "good-model")] == ["Hel", "lo"]
+        path, key, body = requests[0]
+        assert "good-model:streamGenerateContent" in path and key == "fake-key"
+        assert [c["role"] for c in body["contents"]] == ["user", "model", "user"]
+        assert "Jarvis" in body["systemInstruction"]["parts"][0]["text"]
+        with pytest.raises(AIError, match="does not know the model bad-model"):
+            [p async for p in ai.stream(chat, "bad-model")]
+    finally:
+        server.shutdown()
+        server.server_close()
+    with pytest.raises(AIError, match="Could not reach Gemini"):
+        [p async for p in ai.stream(chat, "good-model")]
+    await ai.close()

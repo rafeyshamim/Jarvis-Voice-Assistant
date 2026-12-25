@@ -36,7 +36,9 @@ def explain(error: Exception, model: str, key: str = "") -> str:
     if isinstance(code, int):
         return f"Gemini refused the request ({code}): {detail}"
     module = type(error).__module__.split(".")[0]
-    if isinstance(error, (OSError, TimeoutError)) or module in ("httpx", "httpcore", "aiohttp"):
+    if isinstance(error, (OSError, TimeoutError)) or module.startswith(
+        ("httpx", "httpcore", "aiohttp")  # newer SDKs use httpx2
+    ):
         return "Could not reach Gemini. Check your internet connection, then type /retry."
     return f"Something went wrong: {type(error).__name__}: {detail}"
 
