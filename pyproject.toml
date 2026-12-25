@@ -1,0 +1,56 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "jarvis-voice-assistant"
+version = "1.0.0"
+description = "Chat with Google Gemini in your terminal, by typing or by voice"
+readme = "README.md"
+requires-python = ">=3.11"
+license = "MIT"
+license-files = ["LICENSE"]
+authors = [{ name = "Mohd Rafey Shamim Khan" }]
+keywords = ["gemini", "terminal", "tui", "voice-assistant", "textual"]
+dependencies = [
+    "textual>=8.0,<9",
+    "google-genai>=1.12",
+]
+
+[project.optional-dependencies]
+voice = [
+    "SpeechRecognition>=3.14",
+    "PyAudio>=0.2.14",
+    "pyttsx3>=2.98",
+]
+
+[project.scripts]
+jarvis = "jarvis.cli:main"
+
+[project.urls]
+Homepage = "https://github.com/rafeyshamim/Jarvis-Voice-Assistant"
+
+[dependency-groups]
+dev = ["pytest>=8", "pytest-asyncio>=1", "ruff>=0.8"]
+
+[tool.hatch.build.targets.wheel]
+packages = ["jarvis"]
+
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
+testpaths = ["tests"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py311"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP", "ASYNC", "S"]
+ignore = [
+    "S603", # subprocesses use fixed argument lists, never a shell
+    "ASYNC110", # short polling loops are fine here
+]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/*" = ["S"]
